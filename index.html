@@ -1,0 +1,1229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>마인크래프트 네더 & 오버월드 거점 지도</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: #12080a;
+            color: #f3e8e8;
+            overflow: hidden;
+            user-select: none;
+        }
+        .font-mono-coord {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* 스크롤바 커스텀 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1c0d10;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #5c242c;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #8a3541;
+        }
+        /* 네더 양피지 질감 배경 효과 */
+        .nether-panel {
+            background: linear-gradient(180deg, rgba(34, 15, 19, 0.96) 0%, rgba(22, 10, 13, 0.98) 100%);
+            border-color: #4a1d24;
+        }
+        canvas {
+            cursor: grab;
+            touch-action: none;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col md:flex-row overflow-hidden">
+
+    <!-- 상단 모바일 헤더 -->
+    <header class="md:hidden flex items-center justify-between px-4 py-3 nether-panel border-b z-30">
+        <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full bg-rose-500 animate-pulse"></span>
+            <h1 class="font-bold text-base tracking-tight text-amber-200">네더 & 오버월드 지도</h1>
+        </div>
+        <button id="mobileMenuBtn" class="px-3 py-1.5 bg-rose-950/80 border border-rose-800/60 rounded-lg text-xs font-medium text-rose-100">
+            거점 관리
+        </button>
+    </header>
+
+    <!-- 좌측 사이드바: 거점 추가, 목록, 얼음 터널 연결 -->
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-20 w-80 sm:w-96 nether-panel border-r flex flex-col transform -translate-x-full md:translate-x-0 md:relative transition-transform duration-300 ease-in-out shadow-2xl">
+        <!-- 타이틀 헤더 -->
+        <div class="p-4 border-b border-rose-900/60 flex items-center justify-between bg-black/20">
+            <div>
+                <div class="flex items-center gap-2">
+                    <svg class="w-5 h-5 text-rose-500" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M4 4h16v16H4V4zm2 2v12h12V6H6zm2 2h3v3H8V8zm5 0h3v3h-3V8zm-5 5h3v3H8v-3zm5 0h3v3h-3v-3z"/>
+                    </svg>
+                    <h1 class="font-black text-lg text-amber-100 tracking-tight">네더 차원 항해 지도</h1>
+                </div>
+                <p class="text-xs text-rose-300/70 mt-0.5">오버월드 ↔ 네더 (8:1) 자동 좌표 동기화</p>
+            </div>
+            <button id="closeSidebarBtn" class="md:hidden p-1.5 text-rose-300 hover:text-white rounded-lg">
+                ✕
+            </button>
+        </div>
+
+        <!-- 탭 메뉴 (거점 추가/수정 | 거점 목록 | 보트 터널 연결) -->
+        <div class="grid grid-cols-3 border-b border-rose-900/60 bg-black/30 text-xs font-bold">
+            <button data-tab="form" class="tab-btn py-2.5 text-amber-300 border-b-2 border-amber-400 bg-rose-950/30 transition">
+                + 거점 등록
+            </button>
+            <button data-tab="list" class="tab-btn py-2.5 text-rose-300/70 hover:text-rose-100 transition">
+                거점 목록 (<span id="markerCount">0</span>)
+            </button>
+            <button data-tab="routes" class="tab-btn py-2.5 text-rose-300/70 hover:text-rose-100 transition">
+                얼음 터널 (<span id="routeCount">0</span>)
+            </button>
+        </div>
+
+        <!-- 탭 1: 거점 등록 및 수정 폼 -->
+        <div id="tab-form" class="tab-content flex-1 overflow-y-auto p-4 space-y-4">
+            <div class="flex items-center justify-between">
+                <h2 id="formTitle" class="text-sm font-bold text-amber-200">새 거점 / 바이옴 추가</h2>
+                <button id="cancelEditBtn" class="hidden text-xs text-rose-400 hover:text-rose-200 underline">취소</button>
+            </div>
+
+            <form id="markerForm" class="space-y-3.5">
+                <input type="hidden" id="editMarkerId" value="">
+
+                <!-- 이름 입력 -->
+                <div>
+                    <label class="block text-xs font-semibold text-rose-200 mb-1">거점 / 장소 이름</label>
+                    <input type="text" id="markerName" required placeholder="예: 12인 주민 교환소, 빙산 얼음 채굴장"
+                        class="w-full px-3 py-2 bg-black/50 border border-rose-800/70 rounded-lg text-sm text-white placeholder-rose-400/40 focus:outline-none focus:border-amber-400">
+                </div>
+
+                <!-- 성격(심볼) 선택 그리드 -->
+                <div>
+                    <label class="block text-xs font-semibold text-rose-200 mb-1.5">마을 / 바이옴 성격 심볼</label>
+                    <div id="symbolSelector" class="grid grid-cols-3 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                        <!-- JS로 심볼 버튼 동적 렌더링 -->
+                    </div>
+                </div>
+
+                <!-- 좌표 입력 카드 (오버월드 & 네더 실시간 연동) -->
+                <div class="p-3 rounded-xl bg-black/40 border border-rose-900/70 space-y-3">
+                    <!-- 오버월드 좌표 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-xs font-bold text-emerald-400 flex items-center gap-1">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400"></span> 오버월드 좌표 (Overworld)
+                            </span>
+                            <span class="text-[10px] text-rose-300/60">× 8배</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="relative">
+                                <span class="absolute left-2.5 top-2 text-xs font-mono-coord text-emerald-500/80">X</span>
+                                <input type="number" id="owX" step="1" placeholder="0"
+                                    class="w-full pl-7 pr-2 py-1.5 bg-emerald-950/20 border border-emerald-800/50 rounded-lg text-sm font-mono-coord text-emerald-100 focus:outline-none focus:border-emerald-400">
+                            </div>
+                            <div class="relative">
+                                <span class="absolute left-2.5 top-2 text-xs font-mono-coord text-emerald-500/80">Z</span>
+                                <input type="number" id="owZ" step="1" placeholder="0"
+                                    class="w-full pl-7 pr-2 py-1.5 bg-emerald-950/20 border border-emerald-800/50 rounded-lg text-sm font-mono-coord text-emerald-100 focus:outline-none focus:border-emerald-400">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="border-t border-rose-900/50"></div>
+
+                    <!-- 네더 좌표 -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="text-xs font-bold text-rose-400 flex items-center gap-1">
+                                <span class="w-2 h-2 rounded-full bg-rose-500"></span> 네더 좌표 (Nether)
+                            </span>
+                            <span class="text-[10px] text-rose-300/60">÷ 8배 (기준)</span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="relative">
+                                <span class="absolute left-2.5 top-2 text-xs font-mono-coord text-rose-400">X</span>
+                                <input type="number" id="netherX" step="1" required placeholder="0"
+                                    class="w-full pl-7 pr-2 py-1.5 bg-rose-950/30 border border-rose-700/60 rounded-lg text-sm font-mono-coord text-rose-100 focus:outline-none focus:border-rose-400">
+                            </div>
+                            <div class="relative">
+                                <span class="absolute left-2.5 top-2 text-xs font-mono-coord text-rose-400">Z</span>
+                                <input type="number" id="netherZ" step="1" required placeholder="0"
+                                    class="w-full pl-7 pr-2 py-1.5 bg-rose-950/30 border border-rose-700/60 rounded-lg text-sm font-mono-coord text-rose-100 focus:outline-none focus:border-rose-400">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 메모 입력 -->
+                <div>
+                    <label class="block text-xs font-semibold text-rose-200 mb-1">메모 (선택사항)</label>
+                    <input type="text" id="markerNote" placeholder="예: Y=118 천장 고속도로 연결, 수선 사서 있음"
+                        class="w-full px-3 py-1.5 bg-black/50 border border-rose-800/70 rounded-lg text-xs text-rose-100 placeholder-rose-400/40 focus:outline-none focus:border-amber-400">
+                </div>
+
+                <button type="submit" id="submitBtn"
+                    class="w-full py-2.5 bg-gradient-to-r from-rose-700 to-amber-700 hover:from-rose-600 hover:to-amber-600 text-white font-bold text-sm rounded-xl shadow-lg transition transform active:scale-[0.99]">
+                    지도에 거점 표시하기
+                </button>
+            </form>
+        </div>
+
+        <!-- 탭 2: 거점 목록 및 검색 -->
+        <div id="tab-list" class="tab-content hidden flex-1 flex flex-col overflow-hidden">
+            <div class="p-3 border-b border-rose-900/50 bg-black/20">
+                <input type="text" id="searchInput" placeholder="거점 이름, 바이옴, 좌표 검색..."
+                    class="w-full px-3 py-1.5 bg-black/50 border border-rose-800/70 rounded-lg text-xs text-white placeholder-rose-400/50 focus:outline-none focus:border-amber-400">
+            </div>
+            <div id="markerListContainer" class="flex-1 overflow-y-auto p-3 space-y-2">
+                <!-- JS로 거점 카드 동적 렌더링 -->
+            </div>
+        </div>
+
+        <!-- 탭 3: 얼음 보트 고속도로 연결선 관리 -->
+        <div id="tab-routes" class="tab-content hidden flex-1 flex flex-col overflow-y-auto p-4 space-y-4">
+            <div class="p-3 rounded-xl bg-cyan-950/30 border border-cyan-800/50 space-y-3">
+                <h3 class="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                    <span>🧊</span> 얼음 보트 터널(고속도로) 연결
+                </h3>
+                <p class="text-[11px] text-cyan-100/70 leading-relaxed">
+                    두 거점을 선택하면 지도 위에 푸른 얼음 터널 경로와 거리(네더/오버월드)가 표시됩니다.
+                </p>
+                <div class="space-y-2">
+                    <select id="routeFrom" class="w-full px-2.5 py-1.5 bg-black/60 border border-cyan-800/60 rounded-lg text-xs text-cyan-100 focus:outline-none">
+                        <option value="">출발 거점 선택...</option>
+                    </select>
+                    <select id="routeTo" class="w-full px-2.5 py-1.5 bg-black/60 border border-cyan-800/60 rounded-lg text-xs text-cyan-100 focus:outline-none">
+                        <option value="">도착 거점 선택...</option>
+                    </select>
+                    <select id="routeType" class="w-full px-2.5 py-1.5 bg-black/60 border border-cyan-800/60 rounded-lg text-xs text-cyan-100 focus:outline-none">
+                        <option value="blue_ice">푸른 얼음 고속도로 (실선 · 하늘색)</option>
+                        <option value="packed_ice">단단한 얼음 터널 (실선 · 연파랑)</option>
+                        <option value="planned">건설 예정 경로 (점선 · 주황색)</option>
+                    </select>
+                    <button id="addRouteBtn" class="w-full py-2 bg-cyan-700 hover:bg-cyan-600 text-white font-bold text-xs rounded-lg transition">
+                        터널 경로 연결하기
+                    </button>
+                </div>
+            </div>
+
+            <div class="space-y-2">
+                <h4 class="text-xs font-bold text-rose-200">연결된 터널 목록</h4>
+                <div id="routeListContainer" class="space-y-2">
+                    <!-- JS로 경로 목록 렌더링 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 하단 데이터 백업/초기화 바 -->
+        <div class="p-3 border-t border-rose-900/60 bg-black/40 flex items-center justify-between gap-2 text-xs">
+            <button id="exportBtn" class="flex-1 py-1.5 px-2 bg-rose-950/80 hover:bg-rose-900 border border-rose-800/60 rounded-lg text-rose-200 font-medium transition">
+                JSON 내보내기
+            </button>
+            <label class="flex-1 py-1.5 px-2 bg-rose-950/80 hover:bg-rose-900 border border-rose-800/60 rounded-lg text-rose-200 font-medium text-center cursor-pointer transition">
+                불러오기
+                <input type="file" id="importInput" accept=".json" class="hidden">
+            </label>
+            <button id="resetSampleBtn" title="기본 샘플 데이터로 초기화" class="py-1.5 px-2.5 bg-black/50 hover:bg-rose-950 border border-rose-900/60 rounded-lg text-rose-400 transition">
+                초기화
+            </button>
+        </div>
+    </aside>
+
+    <!-- 우측 메인 지도 캔버스 영역 -->
+    <main class="flex-1 relative h-full w-full bg-[#140709] overflow-hidden">
+        <canvas id="mapCanvas" class="w-full h-full block"></canvas>
+
+        <!-- 상단 좌측: 마우스 커서 실시간 좌표 HUD -->
+        <div class="absolute top-4 left-4 pointer-events-none bg-black/75 backdrop-blur-md border border-rose-800/60 rounded-xl px-3.5 py-2 shadow-xl">
+            <div class="text-[10px] text-rose-300/70 font-bold uppercase tracking-wider mb-0.5">커서 위치 좌표</div>
+            <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 font-mono-coord text-xs">
+                <div class="text-emerald-400">
+                    <span class="opacity-70">OW:</span> <span id="hudOwCoord">0, 0</span>
+                </div>
+                <div class="text-rose-400">
+                    <span class="opacity-70">Nether:</span> <span id="hudNetherCoord">0, 0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 상단 우측: 표시 설정 & 줌 컨트롤 -->
+        <div class="absolute top-4 right-4 flex flex-col gap-2 z-10">
+            <div class="bg-black/80 backdrop-blur-md border border-rose-800/60 rounded-xl p-1.5 flex flex-col gap-1 shadow-xl">
+                <button id="zoomInBtn" title="확대" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-rose-900/60 text-amber-200 font-bold text-lg">+</button>
+                <div id="zoomLevelText" class="text-[10px] font-mono-coord text-center text-rose-300/80 py-0.5">100%</div>
+                <button id="zoomOutBtn" title="축소" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-rose-900/60 text-amber-200 font-bold text-lg">−</button>
+                <div class="border-t border-rose-900/60 my-0.5"></div>
+                <button id="centerOriginBtn" title="원점(0,0)으로 이동" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-rose-900/60 text-xs font-bold text-rose-200">0,0</button>
+            </div>
+
+            <!-- 라벨 표시 옵션 -->
+            <div class="bg-black/80 backdrop-blur-md border border-rose-800/60 rounded-xl p-2 flex flex-col gap-1.5 shadow-xl text-[11px]">
+                <label class="flex items-center gap-1.5 cursor-pointer text-rose-100">
+                    <input type="checkbox" id="toggleCoords" checked class="accent-amber-500 rounded">
+                    <span>좌표 2줄 표시</span>
+                </label>
+                <label class="flex items-center gap-1.5 cursor-pointer text-rose-100">
+                    <input type="checkbox" id="toggleGrid" checked class="accent-amber-500 rounded">
+                    <span>청크/격자선</span>
+                </label>
+            </div>
+        </div>
+
+        <!-- 하단 범례 & 사용 안내 바 -->
+        <div class="absolute bottom-4 left-4 right-4 md:right-auto pointer-events-none flex flex-wrap items-center justify-between gap-3 bg-black/75 backdrop-blur-md border border-rose-900/60 rounded-xl px-4 py-2 text-[11px] text-rose-200/80 shadow-xl">
+            <div class="flex items-center gap-3">
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span> OW: 오버월드 좌표</span>
+                <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span> Nether: 네더 좌표</span>
+            </div>
+            <div class="text-rose-300/60 hidden sm:block">
+                • 드래그: 이동 | 휠: 확대/축소 | 지도 더블클릭: 해당 위치 거점 등록
+            </div>
+        </div>
+
+        <!-- 커스텀 알림 토스트 메시지 -->
+        <div id="toastMsg" class="fixed bottom-16 left-1/2 transform -translate-x-1/2 bg-amber-600 text-white px-4 py-2 rounded-full text-xs font-bold shadow-2xl opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+            알림 메시지
+        </div>
+    </main>
+
+    <script>
+        /**
+         * 마을 및 바이옴 성격별 심볼 정의
+         * 각 항목은 고유 키, 한글 라벨, 테마 색상, 캔버스 렌더링용 벡터 경로/드로잉 타입을 포함합니다.
+         */
+        const SYMBOL_TYPES = [
+            { id: 'village', label: '마을 / 본거지', color: '#f59e0b', bg: '#451a03', icon: '🏠' },
+            { id: 'trading', label: '주민 교환소', color: '#10b981', bg: '#064e3b', icon: '💎' },
+            { id: 'fortress', label: '네더 요새', color: '#ef4444', bg: '#450a0a', icon: '🏰' },
+            { id: 'bastion', label: '보루 잔해', color: '#eab308', bg: '#422006', icon: '👑' },
+            { id: 'ice', label: '얼음 평원/빙산', color: '#38bdf8', bg: '#082f49', icon: '❄️' },
+            { id: 'warped', label: '뒤틀린 숲', color: '#2dd4bf', bg: '#134e4a', icon: '🍄' },
+            { id: 'crimson', label: '진홍빛 숲', color: '#fb7185', bg: '#4c0519', icon: '🌲' },
+            { id: 'mesa', label: '악지 / 메사', color: '#f97316', bg: '#431407', icon: '🏜️' },
+            { id: 'jungle', label: '정글 / 대나무', color: '#84cc16', bg: '#1a2e05', icon: '🎋' },
+            { id: 'ocean', label: '바다 / 유적', color: '#60a5fa', bg: '#172554', icon: '🔱' },
+            { id: 'stronghold', label: '엔드 차원문', color: '#c084fc', bg: '#3b0764', icon: '👁️' },
+            { id: 'farm', label: '농장 / 경험치', color: '#a3e635', bg: '#1f2937', icon: '🌾' }
+        ];
+
+        // 초기 샘플 거점 데이터 (사용자가 자유롭게 수정/삭제 가능)
+        const DEFAULT_MARKERS = [
+            {
+                id: 'm1',
+                name: '메인 마을 & 12인 주민 교환소',
+                type: 'trading',
+                netherX: 0,
+                netherZ: 0,
+                owX: 0,
+                owZ: 0,
+                note: '중앙 허브 포탈 (ㄷ자 오픈마켓 교환소)'
+            },
+            {
+                id: 'm2',
+                name: '얼음 평원 역고드름 채굴장',
+                type: 'ice',
+                netherX: -180,
+                netherZ: -120,
+                owX: -1440,
+                owZ: -960,
+                note: '푸른 얼음 & 단단한 얼음 수급처'
+            },
+            {
+                id: 'm3',
+                name: '블레이즈 & 네더 요새',
+                type: 'fortress',
+                netherX: 145,
+                netherZ: -90,
+                owX: 1160,
+                owZ: -720,
+                note: '화염 막대 & 위더 스켈레톤 구역'
+            },
+            {
+                id: 'm4',
+                name: '평원 농장 마을',
+                type: 'village',
+                netherX: 85,
+                netherZ: 160,
+                owX: 680,
+                owZ: 1280,
+                note: '자동 밀/당근 농장 및 철 골렘 공장'
+            },
+            {
+                id: 'm5',
+                name: '엔더 드래곤 요새 포탈',
+                type: 'stronghold',
+                netherX: -110,
+                netherZ: 195,
+                owX: -880,
+                owZ: 1560,
+                note: '엔더맨 경험치 농장 직통 연결'
+            }
+        ];
+
+        const DEFAULT_ROUTES = [
+            { id: 'r1', from: 'm1', to: 'm2', type: 'blue_ice' },
+            { id: 'r2', from: 'm1', to: 'm3', type: 'packed_ice' },
+            { id: 'r3', from: 'm1', to: 'm4', type: 'blue_ice' },
+            { id: 'r4', from: 'm1', to: 'm5', type: 'planned' }
+        ];
+
+        // 애플리케이션 상태
+        let markers = [];
+        let routes = [];
+        let selectedSymbol = 'village';
+        let hoveredMarkerId = null;
+
+        // 캔버스 뷰포트 상태 (네더 좌표 기준)
+        const canvas = document.getElementById('mapCanvas');
+        const ctx = canvas.getContext('2d');
+        let view = {
+            offsetX: 0, // 화면 중앙 기준 네더 X 오프셋
+            offsetZ: 0, // 화면 중앙 기준 네더 Z 오프셋
+            scale: 1.5  // 1 네더 블록당 픽셀 수
+        };
+
+        // 드래그 및 터치 상태
+        let isDragging = false;
+        let dragStartX = 0;
+        let dragStartY = 0;
+        let initialOffsetX = 0;
+        let initialOffsetZ = 0;
+
+        // 로컬 스토리지 로드 및 저장
+        function loadData() {
+            try {
+                const savedMarkers = localStorage.getItem('mc_nether_markers_v1');
+                const savedRoutes = localStorage.getItem('mc_nether_routes_v1');
+                if (savedMarkers) {
+                    markers = JSON.parse(savedMarkers);
+                    routes = savedRoutes ? JSON.parse(savedRoutes) : [];
+                } else {
+                    markers = JSON.parse(JSON.stringify(DEFAULT_MARKERS));
+                    routes = JSON.parse(JSON.stringify(DEFAULT_ROUTES));
+                }
+            } catch (e) {
+                markers = JSON.parse(JSON.stringify(DEFAULT_MARKERS));
+                routes = JSON.parse(JSON.stringify(DEFAULT_ROUTES));
+            }
+        }
+
+        function saveData() {
+            try {
+                localStorage.setItem('mc_nether_markers_v1', JSON.stringify(markers));
+                localStorage.setItem('mc_nether_routes_v1', JSON.stringify(routes));
+            } catch (e) {
+                console.error('저장 실패:', e);
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toastMsg');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0');
+            setTimeout(() => {
+                toast.classList.add('opacity-0');
+            }, 2200);
+        }
+
+        // 심볼 선택 UI 렌더링
+        function renderSymbolSelector() {
+            const container = document.getElementById('symbolSelector');
+            container.innerHTML = '';
+            SYMBOL_TYPES.forEach(sym => {
+                const isSelected = selectedSymbol === sym.id;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `flex flex-col items-center justify-center p-2 rounded-lg border text-center transition ${
+                    isSelected
+                        ? 'bg-rose-900/70 border-amber-400 text-amber-200 shadow-inner'
+                        : 'bg-black/40 border-rose-900/50 text-rose-300/80 hover:bg-rose-950/50'
+                }`;
+                btn.innerHTML = `
+                    <span class="text-lg mb-0.5">${sym.icon}</span>
+                    <span class="text-[10px] font-medium leading-tight truncate w-full">${sym.label}</span>
+                `;
+                btn.onclick = () => {
+                    selectedSymbol = sym.id;
+                    renderSymbolSelector();
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // 오버월드 <-> 네더 좌표 양방향 실시간 동기화
+        const owXInput = document.getElementById('owX');
+        const owZInput = document.getElementById('owZ');
+        const netherXInput = document.getElementById('netherX');
+        const netherZInput = document.getElementById('netherZ');
+
+        owXInput.addEventListener('input', () => {
+            const val = parseFloat(owXInput.value);
+            netherXInput.value = isNaN(val) ? '' : Math.round(val / 8);
+        });
+        owZInput.addEventListener('input', () => {
+            const val = parseFloat(owZInput.value);
+            netherZInput.value = isNaN(val) ? '' : Math.round(val / 8);
+        });
+        netherXInput.addEventListener('input', () => {
+            const val = parseFloat(netherXInput.value);
+            owXInput.value = isNaN(val) ? '' : Math.round(val * 8);
+        });
+        netherZInput.addEventListener('input', () => {
+            const val = parseFloat(netherZInput.value);
+            owZInput.value = isNaN(val) ? '' : Math.round(val * 8);
+        });
+
+        // 탭 전환 로직
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const target = btn.dataset.tab;
+                document.querySelectorAll('.tab-btn').forEach(b => {
+                    b.classList.remove('text-amber-300', 'border-b-2', 'border-amber-400', 'bg-rose-950/30');
+                    b.classList.add('text-rose-300/70');
+                });
+                btn.classList.add('text-amber-300', 'border-b-2', 'border-amber-400', 'bg-rose-950/30');
+                btn.classList.remove('text-rose-300/70');
+
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+                document.getElementById(`tab-${target}`).classList.remove('hidden');
+            });
+        });
+
+        // 모바일 사이드바 토글
+        const sidebar = document.getElementById('sidebar');
+        document.getElementById('mobileMenuBtn').addEventListener('click', () => {
+            sidebar.classList.remove('-translate-x-full');
+        });
+        document.getElementById('closeSidebarBtn').addEventListener('click', () => {
+            sidebar.classList.add('-translate-x-full');
+        });
+
+        // 거점 등록 / 수정 폼 제출
+        document.getElementById('markerForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const editId = document.getElementById('editMarkerId').value;
+            const name = document.getElementById('markerName').value.trim();
+            const nX = parseInt(netherXInput.value, 10) || 0;
+            const nZ = parseInt(netherZInput.value, 10) || 0;
+            const oX = owXInput.value !== '' ? parseInt(owXInput.value, 10) : nX * 8;
+            const oZ = owZInput.value !== '' ? parseInt(owZInput.value, 10) : nZ * 8;
+            const note = document.getElementById('markerNote').value.trim();
+
+            if (!name) return;
+
+            if (editId) {
+                const idx = markers.findIndex(m => m.id === editId);
+                if (idx !== -1) {
+                    markers[idx] = { id: editId, name, type: selectedSymbol, netherX: nX, netherZ: nZ, owX: oX, owZ: oZ, note };
+                    showToast(`'${name}' 거점이 수정되었습니다.`);
+                }
+                resetForm();
+            } else {
+                const newMarker = {
+                    id: 'm_' + Date.now(),
+                    name,
+                    type: selectedSymbol,
+                    netherX: nX,
+                    netherZ: nZ,
+                    owX: oX,
+                    owZ: oZ,
+                    note
+                };
+                markers.push(newMarker);
+                showToast(`'${name}' 거점이 지도에 추가되었습니다.`);
+                resetForm();
+            }
+
+            // 해당 위치로 지도 중심 이동
+            view.offsetX = nX;
+            view.offsetZ = nZ;
+
+            saveData();
+            updateUI();
+            drawMap();
+        });
+
+        function resetForm() {
+            document.getElementById('editMarkerId').value = '';
+            document.getElementById('markerName').value = '';
+            owXInput.value = '';
+            owZInput.value = '';
+            netherXInput.value = '';
+            netherZInput.value = '';
+            document.getElementById('markerNote').value = '';
+            document.getElementById('formTitle').textContent = '새 거점 / 바이옴 추가';
+            document.getElementById('submitBtn').textContent = '지도에 거점 표시하기';
+            document.getElementById('cancelEditBtn').classList.add('hidden');
+        }
+
+        document.getElementById('cancelEditBtn').addEventListener('click', resetForm);
+
+        // 거점 수정 모드 진입
+        window.editMarker = function(id) {
+            const m = markers.find(item => item.id === id);
+            if (!m) return;
+
+            document.getElementById('editMarkerId').value = m.id;
+            document.getElementById('markerName').value = m.name;
+            owXInput.value = m.owX;
+            owZInput.value = m.owZ;
+            netherXInput.value = m.netherX;
+            netherZInput.value = m.netherZ;
+            document.getElementById('markerNote').value = m.note || '';
+            selectedSymbol = m.type;
+            renderSymbolSelector();
+
+            document.getElementById('formTitle').textContent = '거점 정보 수정';
+            document.getElementById('submitBtn').textContent = '수정 내용 저장';
+            document.getElementById('cancelEditBtn').classList.remove('hidden');
+
+            // 폼 탭으로 전환
+            document.querySelector('[data-tab="form"]').click();
+        };
+
+        // 거점 삭제
+        window.deleteMarker = function(id) {
+            markers = markers.filter(m => m.id !== id);
+            routes = routes.filter(r => r.from !== id && r.to !== id);
+            saveData();
+            updateUI();
+            drawMap();
+            showToast('거점이 삭제되었습니다.');
+        };
+
+        // 지도에서 특정 거점으로 포커스 이동
+        window.focusMarker = function(id) {
+            const m = markers.find(item => item.id === id);
+            if (!m) return;
+            view.offsetX = m.netherX;
+            view.offsetZ = m.netherZ;
+            if (view.scale < 1.2) view.scale = 1.5;
+            updateZoomLabel();
+            drawMap();
+            if (window.innerWidth < 768) {
+                sidebar.classList.add('-translate-x-full');
+            }
+        };
+
+        // 거점 목록 & 터널 셀렉트박스 업데이트
+        function updateUI() {
+            document.getElementById('markerCount').textContent = markers.length;
+            document.getElementById('routeCount').textContent = routes.length;
+
+            const query = document.getElementById('searchInput').value.toLowerCase();
+            const listContainer = document.getElementById('markerListContainer');
+            listContainer.innerHTML = '';
+
+            const filtered = markers.filter(m => {
+                const sym = SYMBOL_TYPES.find(s => s.id === m.type) || SYMBOL_TYPES[0];
+                return (
+                    m.name.toLowerCase().includes(query) ||
+                    sym.label.toLowerCase().includes(query) ||
+                    (m.note && m.note.toLowerCase().includes(query)) ||
+                    `${m.netherX},${m.netherZ}`.includes(query) ||
+                    `${m.owX},${m.owZ}`.includes(query)
+                );
+            });
+
+            if (filtered.length === 0) {
+                listContainer.innerHTML = `<div class="text-center text-xs text-rose-400/60 py-8">표시할 거점이 없습니다.</div>`;
+            } else {
+                filtered.forEach(m => {
+                    const sym = SYMBOL_TYPES.find(s => s.id === m.type) || SYMBOL_TYPES[0];
+                    const card = document.createElement('div');
+                    card.className = 'p-3 rounded-xl bg-black/40 border border-rose-900/60 hover:border-amber-500/60 transition group';
+                    card.innerHTML = `
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-center gap-2.5 cursor-pointer flex-1" onclick="focusMarker('${m.id}')">
+                                <div class="w-9 h-9 rounded-lg flex items-center justify-center text-lg border" style="background:${sym.bg}; border-color:${sym.color}55;">
+                                    ${sym.icon}
+                                </div>
+                                <div>
+                                    <div class="font-bold text-sm text-amber-100 group-hover:text-amber-300 transition">${m.name}</div>
+                                    <div class="text-[10px] font-medium" style="color:${sym.color}">${sym.label}</div>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1">
+                                <button onclick="editMarker('${m.id}')" class="p-1.5 text-xs text-rose-300 hover:text-amber-300 rounded bg-rose-950/50" title="수정">✎</button>
+                                <button onclick="deleteMarker('${m.id}')" class="p-1.5 text-xs text-rose-400 hover:text-red-400 rounded bg-rose-950/50" title="삭제">✕</button>
+                            </div>
+                        </div>
+                        <div class="mt-2 pt-2 border-t border-rose-900/40 grid grid-cols-2 gap-1 font-mono-coord text-[11px]">
+                            <div class="text-emerald-400">OW: ${m.owX}, ${m.owZ}</div>
+                            <div class="text-rose-400">Nether: ${m.netherX}, ${m.netherZ}</div>
+                        </div>
+                        ${m.note ? `<div class="mt-1 text-[11px] text-rose-200/60 truncate">📝 ${m.note}</div>` : ''}
+                    `;
+                    listContainer.appendChild(card);
+                });
+            }
+
+            // 얼음 터널 드롭다운 갱신
+            const routeFrom = document.getElementById('routeFrom');
+            const routeTo = document.getElementById('routeTo');
+            const optionsHtml = `<option value="">거점 선택...</option>` + markers.map(m => {
+                const sym = SYMBOL_TYPES.find(s => s.id === m.type) || SYMBOL_TYPES[0];
+                return `<option value="${m.id}">${sym.icon} ${m.name} (${m.netherX}, ${m.netherZ})</option>`;
+            }).join('');
+            routeFrom.innerHTML = optionsHtml;
+            routeTo.innerHTML = optionsHtml;
+
+            // 연결된 터널 목록 갱신
+            const routeList = document.getElementById('routeListContainer');
+            routeList.innerHTML = '';
+            if (routes.length === 0) {
+                routeList.innerHTML = `<div class="text-xs text-rose-400/50 py-4 text-center">연결된 얼음 터널이 없습니다.</div>`;
+            } else {
+                routes.forEach(r => {
+                    const m1 = markers.find(m => m.id === r.from);
+                    const m2 = markers.find(m => m.id === r.to);
+                    if (!m1 || !m2) return;
+
+                    const distNether = Math.round(Math.hypot(m2.netherX - m1.netherX, m2.netherZ - m1.netherZ));
+                    const distOw = distNether * 8;
+                    const typeLabel = r.type === 'blue_ice' ? '푸른 얼음' : r.type === 'packed_ice' ? '단단한 얼음' : '건설 예정';
+                    const badgeColor = r.type === 'blue_ice' ? 'text-cyan-300' : r.type === 'packed_ice' ? 'text-sky-300' : 'text-amber-400';
+
+                    const item = document.createElement('div');
+                    item.className = 'p-2.5 rounded-lg bg-black/40 border border-rose-900/50 flex items-center justify-between text-xs';
+                    item.innerHTML = `
+                        <div>
+                            <div class="font-bold text-rose-100">${m1.name} ↔ ${m2.name}</div>
+                            <div class="text-[10px] mt-0.5 flex items-center gap-2">
+                                <span class="${badgeColor} font-bold">${typeLabel}</span>
+                                <span class="font-mono-coord text-rose-300/70">네더 ${distNether}m (OW ${distOw}m)</span>
+                            </div>
+                        </div>
+                        <button onclick="deleteRoute('${r.id}')" class="p-1.5 text-rose-400 hover:text-red-400">✕</button>
+                    `;
+                    routeList.appendChild(item);
+                });
+            }
+        }
+
+        document.getElementById('searchInput').addEventListener('input', updateUI);
+
+        // 얼음 터널 연결 추가/삭제
+        document.getElementById('addRouteBtn').addEventListener('click', () => {
+            const from = document.getElementById('routeFrom').value;
+            const to = document.getElementById('routeTo').value;
+            const type = document.getElementById('routeType').value;
+
+            if (!from || !to || from === to) {
+                showToast('서로 다른 두 거점을 선택해주세요.');
+                return;
+            }
+            const exists = routes.some(r => (r.from === from && r.to === to) || (r.from === to && r.to === from));
+            if (exists) {
+                showToast('이미 연결된 경로입니다.');
+                return;
+            }
+
+            routes.push({ id: 'r_' + Date.now(), from, to, type });
+            saveData();
+            updateUI();
+            drawMap();
+            showToast('얼음 터널 경로가 연결되었습니다.');
+        });
+
+        window.deleteRoute = function(id) {
+            routes = routes.filter(r => r.id !== id);
+            saveData();
+            updateUI();
+            drawMap();
+        };
+
+        // JSON 내보내기 / 불러오기 / 초기화
+        document.getElementById('exportBtn').addEventListener('click', () => {
+            const dataStr = JSON.stringify({ markers, routes }, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `minecraft_nether_map_${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('지도 데이터가 JSON 파일로 저장되었습니다.');
+        });
+
+        document.getElementById('importInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const parsed = JSON.parse(ev.target.result);
+                    if (Array.isArray(parsed.markers)) {
+                        markers = parsed.markers;
+                        routes = Array.isArray(parsed.routes) ? parsed.routes : [];
+                        saveData();
+                        updateUI();
+                        drawMap();
+                        showToast('지도 데이터를 성공적으로 불러왔습니다.');
+                    }
+                } catch (err) {
+                    showToast('올바르지 않은 JSON 파일입니다.');
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        document.getElementById('resetSampleBtn').addEventListener('click', () => {
+            markers = JSON.parse(JSON.stringify(DEFAULT_MARKERS));
+            routes = JSON.parse(JSON.stringify(DEFAULT_ROUTES));
+            view.offsetX = 0;
+            view.offsetZ = 0;
+            view.scale = 1.5;
+            saveData();
+            updateUI();
+            updateZoomLabel();
+            drawMap();
+            showToast('샘플 거점 데이터로 초기화되었습니다.');
+        });
+
+        // ==========================================
+        // 캔버스 지도 렌더링 엔진
+        // ==========================================
+        function resizeCanvas() {
+            const rect = canvas.parentElement.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = rect.width * dpr;
+            canvas.height = rect.height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            drawMap();
+        }
+
+        // 네더 좌표 -> 화면 픽셀 좌표 변환
+        function worldToScreen(nx, nz) {
+            const w = canvas.clientWidth;
+            const h = canvas.clientHeight;
+            return {
+                x: w / 2 + (nx - view.offsetX) * view.scale,
+                y: h / 2 + (nz - view.offsetZ) * view.scale
+            };
+        }
+
+        // 화면 픽셀 좌표 -> 네더 좌표 변환
+        function screenToWorld(sx, sy) {
+            const w = canvas.clientWidth;
+            const h = canvas.clientHeight;
+            return {
+                x: (sx - w / 2) / view.scale + view.offsetX,
+                z: (sy - h / 2) / view.scale + view.offsetZ
+            };
+        }
+
+        // 심볼별 커스텀 벡터 아이콘 그리기 (이모지와 함께 고선명 심볼 배지 렌더링)
+        function drawSymbolBadge(x, y, sym, isHovered) {
+            const radius = isHovered ? 21 : 18;
+
+            // 외곽 발광 효과
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+            ctx.fillStyle = isHovered ? sym.color + '55' : sym.color + '22';
+            ctx.fill();
+
+            // 심볼 원형/팔각형 배경 배지
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = sym.bg;
+            ctx.fill();
+            ctx.lineWidth = isHovered ? 3 : 2;
+            ctx.strokeStyle = sym.color;
+            ctx.stroke();
+
+            // 심볼 유형에 따른 전용 벡터 심볼(집, 에메랄드, 성, 얼음 등) 또는 아이콘 그리기
+            ctx.fillStyle = '#ffffff';
+            ctx.strokeStyle = sym.color;
+            ctx.lineWidth = 1.8;
+
+            if (sym.id === 'village') {
+                // 집 모양 심볼 (지붕 + 본체 + 문)
+                ctx.beginPath();
+                ctx.moveTo(x, y - 9);
+                ctx.lineTo(x + 9, y - 1);
+                ctx.lineTo(x + 6, y - 1);
+                ctx.lineTo(x + 6, y + 8);
+                ctx.lineTo(x - 6, y + 8);
+                ctx.lineTo(x - 6, y - 1);
+                ctx.lineTo(x - 9, y - 1);
+                ctx.closePath();
+                ctx.fillStyle = '#fde68a';
+                ctx.fill();
+                ctx.stroke();
+                // 문
+                ctx.fillStyle = '#78350f';
+                ctx.fillRect(x - 2, y + 2, 4, 6);
+            } else if (sym.id === 'trading') {
+                // 주민 교환소 (에메랄드 보석 형태)
+                ctx.beginPath();
+                ctx.moveTo(x, y - 9);
+                ctx.lineTo(x + 7, y - 3);
+                ctx.lineTo(x + 7, y + 4);
+                ctx.lineTo(x, y + 9);
+                ctx.lineTo(x - 7, y + 4);
+                ctx.lineTo(x - 7, y - 3);
+                ctx.closePath();
+                ctx.fillStyle = '#34d399';
+                ctx.fill();
+                ctx.stroke();
+            } else if (sym.id === 'fortress') {
+                // 네더 요새 (성벽 흉벽 모양)
+                ctx.fillStyle = '#fca5a5';
+                ctx.fillRect(x - 7, y - 2, 14, 10);
+                ctx.fillRect(x - 7, y - 7, 3.5, 5);
+                ctx.fillRect(x - 1.75, y - 7, 3.5, 5);
+                ctx.fillRect(x + 3.5, y - 7, 3.5, 5);
+            } else if (sym.id === 'ice') {
+                // 얼음 평원 (눈꽃 결정 심볼)
+                ctx.strokeStyle = '#7dd3fc';
+                ctx.lineWidth = 2;
+                for (let i = 0; i < 3; i++) {
+                    const angle = (i * Math.PI) / 3;
+                    ctx.beginPath();
+                    ctx.moveTo(x - Math.cos(angle) * 9, y - Math.sin(angle) * 9);
+                    ctx.lineTo(x + Math.cos(angle) * 9, y + Math.sin(angle) * 9);
+                    ctx.stroke();
+                }
+            } else {
+                // 나머지 바이옴은 고해상도 컬러 이모지 심볼 렌더링
+                ctx.font = '17px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(sym.icon, x, y + 1);
+            }
+
+            ctx.restore();
+        }
+
+        function drawMap() {
+            const w = canvas.clientWidth;
+            const h = canvas.clientHeight;
+            const showCoords = document.getElementById('toggleCoords').checked;
+            const showGrid = document.getElementById('toggleGrid').checked;
+
+            // 1. 네더 고지도 배경 그라데이션
+            const bgGrad = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, Math.max(w, h) * 0.75);
+            bgGrad.addColorStop(0, '#240c11');
+            bgGrad.addColorStop(1, '#110507');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, w, h);
+
+            const topLeft = screenToWorld(0, 0);
+            const bottomRight = screenToWorld(w, h);
+
+            // 2. 격자선 (네더 청크 16블록 및 128블록 단위)
+            if (showGrid) {
+                let gridStep = 16; // 기본 1청크(16블록)
+                if (view.scale < 0.4) gridStep = 128;
+                else if (view.scale < 0.9) gridStep = 64;
+                else if (view.scale > 3.5) gridStep = 8;
+
+                const startX = Math.floor(topLeft.x / gridStep) * gridStep;
+                const endX = Math.ceil(bottomRight.x / gridStep) * gridStep;
+                const startZ = Math.floor(topLeft.z / gridStep) * gridStep;
+                const endZ = Math.ceil(bottomRight.z / gridStep) * gridStep;
+
+                for (let gx = startX; gx <= endX; gx += gridStep) {
+                    const sx = worldToScreen(gx, 0).x;
+                    const isMajor = gx % 128 === 0;
+                    ctx.beginPath();
+                    ctx.moveTo(sx, 0);
+                    ctx.lineTo(sx, h);
+                    ctx.strokeStyle = isMajor ? 'rgba(244, 63, 94, 0.18)' : 'rgba(244, 63, 94, 0.06)';
+                    ctx.lineWidth = isMajor ? 1.2 : 1;
+                    ctx.stroke();
+
+                    if (isMajor && gx !== 0 && view.scale >= 0.35) {
+                        ctx.fillStyle = 'rgba(251, 113, 133, 0.35)';
+                        ctx.font = '10px "JetBrains Mono", monospace';
+                        ctx.fillText(`${gx}`, sx + 4, 14);
+                    }
+                }
+
+                for (let gz = startZ; gz <= endZ; gz += gridStep) {
+                    const sy = worldToScreen(0, gz).y;
+                    const isMajor = gz % 128 === 0;
+                    ctx.beginPath();
+                    ctx.moveTo(0, sy);
+                    ctx.lineTo(w, sy);
+                    ctx.strokeStyle = isMajor ? 'rgba(244, 63, 94, 0.18)' : 'rgba(244, 63, 94, 0.06)';
+                    ctx.lineWidth = isMajor ? 1.2 : 1;
+                    ctx.stroke();
+
+                    if (isMajor && gz !== 0 && view.scale >= 0.35) {
+                        ctx.fillStyle = 'rgba(251, 113, 133, 0.35)';
+                        ctx.font = '10px "JetBrains Mono", monospace';
+                        ctx.fillText(`${gz}`, 6, sy - 4);
+                    }
+                }
+            }
+
+            // 3. 메인 X / Z 중심축 (0,0 기준선)
+            const origin = worldToScreen(0, 0);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.32)';
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([6, 4]);
+
+            // Z축 (세로선, X=0)
+            ctx.beginPath();
+            ctx.moveTo(origin.x, 0);
+            ctx.lineTo(origin.x, h);
+            ctx.stroke();
+
+            // X축 (가로선, Z=0)
+            ctx.beginPath();
+            ctx.moveTo(0, origin.y);
+            ctx.lineTo(w, origin.y);
+            ctx.stroke();
+            ctx.restore();
+
+            // 방위 표시 (북쪽 -Z, 남쪽 +Z, 서쪽 -X, 동쪽 +X)
+            ctx.fillStyle = 'rgba(253, 230, 138, 0.45)';
+            ctx.font = 'bold 11px "Noto Sans KR", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('북쪽 (-Z)', w / 2, 22);
+            ctx.fillText('남쪽 (+Z)', w / 2, h - 46);
+            ctx.textAlign = 'left';
+            ctx.fillText('서쪽 (-X)', 14, h / 2);
+            ctx.textAlign = 'right';
+            ctx.fillText('동쪽 (+X)', w - 14, h / 2);
+
+            // 4. 얼음 보트 고속도로 연결선 그리기
+            routes.forEach(route => {
+                const m1 = markers.find(m => m.id === route.from);
+                const m2 = markers.find(m => m.id === route.to);
+                if (!m1 || !m2) return;
+
+                const p1 = worldToScreen(m1.netherX, m1.netherZ);
+                const p2 = worldToScreen(m2.netherX, m2.netherZ);
+
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(p1.x, p1.y);
+                ctx.lineTo(p2.x, p2.y);
+
+                if (route.type === 'blue_ice') {
+                    ctx.strokeStyle = '#38bdf8';
+                    ctx.lineWidth = 3.5;
+                    ctx.shadowColor = '#0284c7';
+                    ctx.shadowBlur = 8;
+                } else if (route.type === 'packed_ice') {
+                    ctx.strokeStyle = '#7dd3fc';
+                    ctx.lineWidth = 2.5;
+                } else {
+                    ctx.strokeStyle = '#f59e0b';
+                    ctx.lineWidth = 2;
+                    ctx.setLineDash([6, 6]);
+                }
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // 5. 거점 마커 + 심볼 + 이름 + 2줄 좌표(오버월드 / 네더) 그리기
+            markers.forEach(m => {
+                const pos = worldToScreen(m.netherX, m.netherZ);
+                const sym = SYMBOL_TYPES.find(s => s.id === m.type) || SYMBOL_TYPES[0];
+                const isHovered = hoveredMarkerId === m.id;
+
+                // 심볼 배지 그리기
+                drawSymbolBadge(pos.x, pos.y, sym, isHovered);
+
+                // 라벨 카드 렌더링 (이름 + 오버월드 좌표 줄 + 네더 좌표 줄)
+                const labelY = pos.y + (isHovered ? 27 : 24);
+                const titleText = m.name;
+                const owText = `OW: ${m.owX}, ${m.owZ}`;
+                const netherText = `Nether: ${m.netherX}, ${m.netherZ}`;
+
+                ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+                const titleWidth = ctx.measureText(titleText).width;
+                ctx.font = '600 10.5px "JetBrains Mono", monospace';
+                const coordWidth = Math.max(ctx.measureText(owText).width, ctx.measureText(netherText).width);
+
+                const boxWidth = Math.max(titleWidth, showCoords ? coordWidth : 0) + 18;
+                const boxHeight = showCoords ? 52 : 24;
+                const boxX = pos.x - boxWidth / 2;
+
+                // 라벨 배경 박스
+                ctx.save();
+                ctx.fillStyle = isHovered ? 'rgba(38, 14, 19, 0.96)' : 'rgba(18, 7, 10, 0.88)';
+                ctx.strokeStyle = isHovered ? sym.color : 'rgba(159, 18, 57, 0.65)';
+                ctx.lineWidth = isHovered ? 1.5 : 1;
+
+                ctx.beginPath();
+                ctx.roundRect(boxX, labelY, boxWidth, boxHeight, 7);
+                ctx.fill();
+                ctx.stroke();
+
+                // 거점 이름
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'top';
+                ctx.fillStyle = '#fef3c7';
+                ctx.font = 'bold 12px "Noto Sans KR", sans-serif';
+                ctx.fillText(titleText, pos.x, labelY + 5);
+
+                // 두 줄로 나열되는 좌표 (1줄: 오버월드, 2줄: 네더)
+                if (showCoords) {
+                    ctx.font = '600 10.5px "JetBrains Mono", monospace';
+                    ctx.fillStyle = '#34d399'; // 오버월드 에메랄드 그린
+                    ctx.fillText(owText, pos.x, labelY + 22);
+
+                    ctx.fillStyle = '#fb7185'; // 네더 크림슨 레드
+                    ctx.fillText(netherText, pos.x, labelY + 36);
+                }
+                ctx.restore();
+            });
+        }
+
+        // ==========================================
+        // 지도 인터랙션 (팬, 줌, 호버, 더블클릭 등록)
+        // ==========================================
+        function updateZoomLabel() {
+            document.getElementById('zoomLevelText').textContent = `${Math.round((view.scale / 1.5) * 100)}%`;
+        }
+
+        canvas.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+            initialOffsetX = view.offsetX;
+            initialOffsetZ = view.offsetZ;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            // 커서 실시간 좌표 HUD 업데이트
+            if (mouseX >= 0 && mouseX <= rect.width && mouseY >= 0 && mouseY <= rect.height) {
+                const worldPos = screenToWorld(mouseX, mouseY);
+                const nx = Math.round(worldPos.x);
+                const nz = Math.round(worldPos.z);
+                document.getElementById('hudNetherCoord').textContent = `${nx}, ${nz}`;
+                document.getElementById('hudOwCoord').textContent = `${nx * 8}, ${nz * 8}`;
+
+                // 마커 호버 감지
+                let foundHover = null;
+                for (let i = markers.length - 1; i >= 0; i--) {
+                    const m = markers[i];
+                    const screenPos = worldToScreen(m.netherX, m.netherZ);
+                    if (Math.hypot(mouseX - screenPos.x, mouseY - screenPos.y) <= 22) {
+                        foundHover = m.id;
+                        break;
+                    }
+                }
+                if (hoveredMarkerId !== foundHover) {
+                    hoveredMarkerId = foundHover;
+                    canvas.style.cursor = foundHover ? 'pointer' : (isDragging ? 'grabbing' : 'grab');
+                    drawMap();
+                }
+            }
+
+            if (!isDragging) return;
+            const dx = (e.clientX - dragStartX) / view.scale;
+            const dy = (e.clientY - dragStartY) / view.scale;
+            view.offsetX = initialOffsetX - dx;
+            view.offsetZ = initialOffsetZ - dy;
+            drawMap();
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        // 터치 드래그 지원 (모바일/태블릿)
+        canvas.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                isDragging = true;
+                dragStartX = e.touches[0].clientX;
+                dragStartY = e.touches[0].clientY;
+                initialOffsetX = view.offsetX;
+                initialOffsetZ = view.offsetZ;
+            }
+        }, { passive: true });
+
+        canvas.addEventListener('touchmove', (e) => {
+            if (!isDragging || e.touches.length !== 1) return;
+            const dx = (e.touches[0].clientX - dragStartX) / view.scale;
+            const dy = (e.touches[0].clientY - dragStartY) / view.scale;
+            view.offsetX = initialOffsetX - dx;
+            view.offsetZ = initialOffsetZ - dy;
+            drawMap();
+        }, { passive: true });
+
+        canvas.addEventListener('touchend', () => {
+            isDragging = false;
+        });
+
+        // 마우스 휠 확대/축소
+        canvas.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const zoomFactor = e.deltaY < 0 ? 1.15 : 0.87;
+            view.scale = Math.min(Math.max(view.scale * zoomFactor, 0.15), 12);
+            updateZoomLabel();
+            drawMap();
+        }, { passive: false });
+
+        // 지도 더블클릭 시 해당 좌표가 자동 입력된 상태로 등록 폼 열기
+        canvas.addEventListener('dblclick', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const worldPos = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+            const nx = Math.round(worldPos.x);
+            const nz = Math.round(worldPos.z);
+
+            resetForm();
+            netherXInput.value = nx;
+            netherZInput.value = nz;
+            owXInput.value = nx * 8;
+            owZInput.value = nz * 8;
+
+            document.querySelector('[data-tab="form"]').click();
+            if (window.innerWidth < 768) {
+                sidebar.classList.remove('-translate-x-full');
+            }
+            document.getElementById('markerName').focus();
+            showToast(`좌표 (네더 ${nx}, ${nz})가 입력되었습니다.`);
+        });
+
+        // 줌 및 옵션 버튼 이벤트
+        document.getElementById('zoomInBtn').addEventListener('click', () => {
+            view.scale = Math.min(view.scale * 1.25, 12);
+            updateZoomLabel();
+            drawMap();
+        });
+        document.getElementById('zoomOutBtn').addEventListener('click', () => {
+            view.scale = Math.max(view.scale * 0.8, 0.15);
+            updateZoomLabel();
+            drawMap();
+        });
+        document.getElementById('centerOriginBtn').addEventListener('click', () => {
+            view.offsetX = 0;
+            view.offsetZ = 0;
+            drawMap();
+        });
+        document.getElementById('toggleCoords').addEventListener('change', drawMap);
+        document.getElementById('toggleGrid').addEventListener('change', drawMap);
+
+        // 초기화 실행
+        window.addEventListener('resize', resizeCanvas);
+        loadData();
+        renderSymbolSelector();
+        updateUI();
+        updateZoomLabel();
+        resizeCanvas();
+    </script>
+</body>
+</html>
